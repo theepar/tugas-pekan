@@ -1,4 +1,4 @@
-﻿:root {
+:root {
   font-family: "Segoe UI", sans-serif;
   color: #243249;
   background: #f6f8fb;
@@ -864,4 +864,28 @@ h1 {
   .sidebar.is-open {
     visibility: visible;
   }
+}
+
+.ai-assistant-box {
+  background: #f4f7fd;
+  border: 1px solid #d7e2f7;
+  border-radius: 10px;
+  padding: 16px 18px;
+}
+.ai-assistant-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+.ai-assistant-header strong {
+  display: block;
+  color: var(--ink);
+  font-size: 14px;
+  margin-bottom: 2px;
+}
+.ai-assistant-header p,
+.ai-auth-hint {
+  color: var(--muted);
+  font-size: 12.5px;
 }
