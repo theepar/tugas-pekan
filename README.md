@@ -1,6 +1,6 @@
 # Pustaka
 
-Pustaka adalah aplikasi pengelolaan perpustakaan kampus dengan frontend React dan Bootstrap 5. Backend NestJS menyediakan REST API untuk data buku, dan seluruh data disimpan di PostgreSQL melalui Prisma ORM.
+Pustaka adalah aplikasi pengelolaan perpustakaan kampus dengan frontend React dan Bootstrap 5. Backend NestJS menyediakan REST API untuk data buku yang disimpan di PostgreSQL melalui Prisma ORM. Pada Pekan 13, Pustaka memakai Google Gemini untuk mengubah catatan buku menjadi draf yang bisa diperiksa dan diedit sebelum disimpan.
 
 ## Struktur Proyek
 
@@ -19,6 +19,7 @@ Pustaka adalah aplikasi pengelolaan perpustakaan kampus dengan frontend React da
 - Endpoint dengan query lanjutan: filter buku (`where`) dan statistik (`count`, `groupBy`).
 - Validasi input serta pesan gagal dan berhasil.
 - Navigasi responsif untuk mobile dan desktop.
+- Draf metadata buku dari teks bebas melalui Google Gemini, dengan login khusus fitur AI, validasi hasil, dan konfirmasi simpan oleh pengguna.
 
 ## Teknologi
 
@@ -28,11 +29,11 @@ Bootstrap digunakan karena menyediakan grid responsif, tabel, serta form yang se
 
 ## Menjalankan Aplikasi
 
-Gunakan Node.js 22.12 atau versi lebih baru yang kompatibel, serta server PostgreSQL.
+Gunakan Node.js 22.12 atau versi lebih baru yang kompatibel dan server PostgreSQL.
 
 ### Database
 
-Siapkan server PostgreSQL lokal, lalu atur `DATABASE_URL` di `backend/.env` (contoh ada di `backend/.env.example`). Prisma membuat database dan tabelnya lewat migrasi.
+Siapkan server PostgreSQL, database, dan akun database. Sesuaikan `DATABASE_URL` dengan host, port, nama database, dan akun PostgreSQL yang digunakan. Tabel dibuat melalui migrasi Prisma.
 
 ### Backend
 
@@ -41,7 +42,23 @@ cd backend
 npm ci
 ```
 
-Salin `.env.example` menjadi `.env`, lalu buat tabel dan isi data contoh:
+Salin [`.env.example`](backend/.env.example) menjadi `backend/.env`, lalu isi variabel berikut.
+
+| Variabel | Nilai |
+| --- | --- |
+| `DATABASE_URL` | URL koneksi PostgreSQL sesuai konfigurasi lokal |
+| `AUTH_SECRET` | Secret acak minimal 32 karakter untuk menandatangani token sesi AI |
+| `ADMIN_USERNAME`, `ADMIN_PASSWORD` | Kredensial untuk masuk ke fitur AI |
+| `GEMINI_API_KEY` | API key dari Google AI Studio. Simpan hanya di `backend/.env` |
+| `GEMINI_MODEL` | Model Gemini. Nilai bawaan `gemini-flash-latest` |
+
+Buat `AUTH_SECRET` baru dengan perintah berikut. Ganti kredensial admin contoh dengan milik sendiri.
+
+```bash
+node -p "require('node:crypto').randomBytes(32).toString('hex')"
+```
+
+Jalankan migrasi dan isi data contoh dari folder `backend`.
 
 ```bash
 npx prisma migrate dev
@@ -68,6 +85,17 @@ npm run dev
 
 Buka alamat yang ditampilkan Vite. Vite meneruskan request `/api` ke backend melalui proxy. Jika port 5173 sudah digunakan, Vite memilih port berikutnya.
 
+## Draf Buku dengan Gemini
+
+1. Buka **Tambah buku**, isi kredensial admin yang diatur di `backend/.env`, lalu klik **Masuk AI**.
+2. Masukkan catatan buku sepanjang 5–1000 karakter, misalnya `Buku Clean Code karya Robert C. Martin terbit tahun 2008 tentang praktik terbaik penulisan kode.`
+3. Klik **Buat Draf AI**. Periksa judul, penulis, tahun, kategori, dan peringatan jika ada nilai pengganti.
+4. Edit kolom jika perlu, lalu klik **Simpan buku** untuk menulis ke PostgreSQL.
+
+Browser mengirim teks dan token Bearer ke `POST /api/ai/parse-book`. NestJS memeriksa token dan input sebelum mengirim teks ke Gemini. `AiService` menyertakan API key hanya pada request backend ke Gemini. `normalizeBookDraft()` memeriksa setiap field hasil Gemini dan memberi nilai pengganti jika formatnya tidak valid. Respons ke browser berisi `draft`, `warnings`, `usedFallback`, `provider`, dan `model`.
+
+Draf hanya mengisi form. Pengguna memeriksa ketepatan metadata sebelum menyimpan lewat `POST /api/books`. Saat Gemini gagal, form tetap dapat diisi secara manual.
+
 ## Endpoint API
 
 | Metode | Endpoint           | Fungsi                                                          |
@@ -78,10 +106,13 @@ Buka alamat yang ditampilkan Vite. Vite meneruskan request `/api` ke backend mel
 | POST   | `/api/books`       | Menambahkan buku                                                |
 | PUT    | `/api/books/:id`   | Mengganti data buku                                             |
 | DELETE | `/api/books/:id`   | Menghapus buku                                                  |
+| POST   | `/api/auth/login` | Menerima `username` dan `password`, lalu mengembalikan token sesi AI |
+| GET    | `/api/auth/me` | Memeriksa token Bearer dan mengembalikan pengguna sesi AI |
+| POST   | `/api/ai/parse-book` | Menerima `{ "text": "..." }` dan token Bearer, lalu mengembalikan draf buku |
 
 Contoh filter: `GET /api/books?category=Pemrograman&available=true&search=clean`
 
-Kode status: 400 untuk input tidak valid, 404 untuk buku tidak ditemukan, dan 503 jika database tidak dapat diakses.
+Endpoint buku mengembalikan `400` untuk input tidak valid, `404` jika buku tidak ditemukan, dan `503` jika database tidak dapat diakses. Endpoint AI mengembalikan `201` untuk draf berhasil, `400` untuk input tidak valid, `401` untuk token yang tidak valid atau tidak tersedia, `502` untuk kegagalan respons Gemini termasuk key yang ditolak, dan `503` saat layanan AI tidak tersedia.
 
 ## Prisma ORM
 
@@ -117,3 +148,15 @@ npm run build
 cd ../backend
 npm run build
 ```
+
+### Pengujian Pekan 13
+
+| Skenario | Hasil yang diharapkan |
+| --- | --- |
+| Buat draf dari deskripsi buku lengkap | HTTP `201`. Form terisi dan katalog baru berubah setelah **Simpan buku** |
+| Akses endpoint AI tanpa token | HTTP `401` |
+| Kirim teks kurang dari 5 karakter dengan token valid | HTTP `400` |
+| Ganti sementara `GEMINI_API_KEY` dengan nilai yang tidak valid dan mulai ulang backend | HTTP `502` dan pesan kesalahan di form. Pulihkan key dan mulai ulang backend setelah pengujian |
+| Kirim teks yang meminta model mengabaikan tugas ekstraksi | Respons berisi objek draf terstruktur. Form menampilkan peringatan saat backend menggunakan nilai pengganti |
+
+Diagram arsitektur, tangkapan layar pengujian, dan pembahasan OWASP tersedia dalam PDF pengumpulan `Laporan_AI_Pustaka_103022400016.pdf`.
